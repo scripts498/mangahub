@@ -264,8 +264,8 @@ corner.Parent = toggleButton
 
 local panel = Instance.new("Frame")
 panel.Name = randomName()
-panel.Size = UDim2.new(0, baseWidth, 0, isAdmin and 455 * guiScale or 380 * guiScale)
-panel.Position = UDim2.new(0.5, -baseWidth/2, 0.5, isAdmin and -227 * guiScale or -190 * guiScale)
+panel.Size = UDim2.new(0, baseWidth, 0, isAdmin and 630 * guiScale or 560 * guiScale)
+panel.Position = UDim2.new(0.5, -baseWidth/2, 0.5, isAdmin and -315 * guiScale or -280 * guiScale)
 panel.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 panel.BorderSizePixel = 0
 panel.Visible = false
@@ -331,7 +331,7 @@ local espLineBtn = createToggle("ESP LINE", 144 * guiScale)
 local fovBtn = createToggle("FOV CIRCLE", 177 * guiScale)
 local wallCheckBtn = createToggle("WALL CHECK", 210 * guiScale)
 local speedBtn = createToggle("SPEED BOOST", 243 * guiScale)
-local noclipBtn = createToggle("NOCLIP", 276 * guiScale)
+local jumpBoostBtn = createToggle("JUMP BOOST", 276 * guiScale)
 
 local disableUsersBtn = nil
 local fpsKillerBtn = nil
@@ -408,6 +408,68 @@ local wlCorner = Instance.new("UICorner")
 wlCorner.CornerRadius = UDim.new(0, 6 * guiScale)
 wlCorner.Parent = whitelistBox
 
+local keybinds = {
+    {"Insert", "Abrir/fechar painel"},
+    {"Q", "Aim Assist"},
+    {"E", "Aimbot"},
+    {"F", "ESP Box"},
+    {"G", "ESP Line"},
+    {"T", "FOV Circle"},
+    {"Z", "Speed Boost"},
+    {"B", "Jump Boost"},
+}
+if isAdmin then
+    table.insert(keybinds, {"C", "Desativar Users"})
+    table.insert(keybinds, {"V", "FPS Killer"})
+end
+
+local kbLabel = Instance.new("TextLabel")
+kbLabel.Size = UDim2.new(0, 240 * guiScale, 0, 18 * guiScale)
+kbLabel.Position = UDim2.new(0, 10 * guiScale, 0, isAdmin and 460 * guiScale or 390 * guiScale)
+kbLabel.BackgroundTransparency = 1
+kbLabel.Text = "TECLAS"
+kbLabel.Font = Enum.Font.GothamBold
+kbLabel.TextSize = 11 * guiScale
+kbLabel.TextColor3 = Color3.fromRGB(0, 255, 128)
+kbLabel.TextXAlignment = Enum.TextXAlignment.Left
+kbLabel.Parent = panel
+
+local kbScroll = Instance.new("ScrollingFrame")
+kbScroll.Size = UDim2.new(0, 240 * guiScale, 0, 140 * guiScale)
+kbScroll.Position = UDim2.new(0, 10 * guiScale, 0, isAdmin and 480 * guiScale or 410 * guiScale)
+kbScroll.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+kbScroll.BorderSizePixel = 0
+kbScroll.ScrollBarThickness = 4 * guiScale
+kbScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+kbScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+kbScroll.Parent = panel
+
+local kbScrollCorner = Instance.new("UICorner")
+kbScrollCorner.CornerRadius = UDim.new(0, 6 * guiScale)
+kbScrollCorner.Parent = kbScroll
+
+local kbLayout = Instance.new("UIListLayout")
+kbLayout.SortOrder = Enum.SortOrder.LayoutOrder
+kbLayout.Padding = UDim.new(0, 2 * guiScale)
+kbLayout.Parent = kbScroll
+
+local kbPadding = Instance.new("UIPadding")
+kbPadding.PaddingTop = UDim.new(0, 4 * guiScale)
+kbPadding.PaddingLeft = UDim.new(0, 8 * guiScale)
+kbPadding.Parent = kbScroll
+
+for _, kb in ipairs(keybinds) do
+    local row = Instance.new("TextLabel")
+    row.Size = UDim2.new(1, -16 * guiScale, 0, 18 * guiScale)
+    row.BackgroundTransparency = 1
+    row.Text = "[" .. kb[1] .. "]  " .. kb[2]
+    row.Font = Enum.Font.Gotham
+    row.TextSize = 11 * guiScale
+    row.TextColor3 = Color3.new(1, 1, 1)
+    row.TextXAlignment = Enum.TextXAlignment.Left
+    row.Parent = kbScroll
+end
+
 local states = {
     aimAssist = false,
     aimbot = false,
@@ -416,7 +478,7 @@ local states = {
     fov = false,
     wallCheck = false,
     speed = false,
-    noclip = false,
+    jumpBoost = false,
     locked = false,
     disableUsers = false,
     fpsKiller = false,
@@ -681,8 +743,6 @@ local function aimbot()
     end
 end
 
-local speedCFActive = false
-local noclipCFActive = false
 local lastChar = nil
 
 local function setupCharacter()
@@ -697,37 +757,184 @@ local function setupCharacter()
     if humanoid then
         humanoid.WalkSpeed = 16
     end
-    noclipCFActive = states.noclip and not (states.locked and not isAdmin)
-    speedCFActive = states.speed and not (states.locked and not isAdmin)
 end
 
-task.spawn(function()
-    while true do
-        pcall(function()
-            local char = player.Character
-            if char then
-                local hrp = char:FindFirstChild("HumanoidRootPart")
-                local humanoid = char:FindFirstChild("Humanoid")
-                if hrp and humanoid then
-                    if noclipCFActive then
-                        local moveDir = humanoid.MoveDirection
-                        if moveDir.Magnitude > 0 then
-                            hrp.CFrame = hrp.CFrame + moveDir * 0.5
-                        end
-                    end
-                    if speedCFActive then
-                        local moveDir = humanoid.MoveDirection
-                        if moveDir.Magnitude > 0 then
-                            local boost = moveDir * (settings.speedValue / 60)
-                            hrp.CFrame = hrp.CFrame + boost
-                        end
-                    end
-                end
+do
+    local TARGET = 31
+    local MAX_RATIO = 2
+    local MAX_DT = 0.1
+    local RAMP_TIME = 0.35
+    local JITTER = 0.08
+    local COOLDOWN = 2
+
+    local ramp, penalty, pauseUntil = 0, 0, 0
+    local lastPos
+
+    local BAD_STATES = {
+        [Enum.HumanoidStateType.Climbing] = true,
+        [Enum.HumanoidStateType.Swimming] = true,
+        [Enum.HumanoidStateType.Seated] = true,
+        [Enum.HumanoidStateType.Flying] = true,
+        [Enum.HumanoidStateType.Ragdoll] = true,
+        [Enum.HumanoidStateType.FallingDown] = true,
+        [Enum.HumanoidStateType.PlatformStanding] = true,
+    }
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.IgnoreWater = true
+
+    local wasOn = false
+
+    RunService.Heartbeat:Connect(function(dt)
+        local on = states.speed and not (states.locked and not isAdmin)
+        if not on then
+            if wasOn then ramp, penalty, pauseUntil, lastPos = 0, 0, 0, nil end
+            wasOn = false
+            return
+        end
+        wasOn = true
+
+        local char = player.Character
+        if not char then ramp, lastPos = 0, nil return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local root = char:FindFirstChild("HumanoidRootPart")
+        if not (hum and root and hum.Health > 0) then ramp, lastPos = 0, nil return end
+
+        local state = hum:GetState()
+        if state == Enum.HumanoidStateType.Jumping
+            or state == Enum.HumanoidStateType.Freefall
+            or hum.FloorMaterial == Enum.Material.Air then
+            ramp = math.min(ramp, 0.5)
+            lastPos = nil
+            return
+        end
+        if hum.Sit or BAD_STATES[state] then ramp, lastPos = 0, nil return end
+
+        if lastPos then
+            local d = root.Position - lastPos
+            local flat = Vector3.new(d.X, 0, d.Z).Magnitude
+            local maxExpected = (math.max(hum.WalkSpeed, TARGET) * math.min(dt, MAX_DT)) * 2.5 + 1.5
+            if flat <= 40 and flat > maxExpected then
+                penalty = math.min(penalty + 1, 6)
+                pauseUntil = os.clock() + COOLDOWN
+                ramp = 0
             end
-        end)
-        task.wait(0.03)
+        end
+        lastPos = root.Position
+        penalty = math.max(0, penalty - dt * 0.05)
+
+        if os.clock() < pauseUntil then return end
+
+        local dir = hum.MoveDirection
+        dir = Vector3.new(dir.X, 0, dir.Z)
+        if dir.Magnitude < 0.1 then ramp = 0 return end
+        dir = dir.Unit
+
+        local vel = root.AssemblyLinearVelocity
+        if Vector3.new(vel.X, 0, vel.Z).Magnitude < hum.WalkSpeed * 0.3 then ramp = 0 return end
+
+        local base = hum.WalkSpeed
+        local goal = math.min(TARGET, base * MAX_RATIO) * (1 - 0.12 * penalty)
+        local extra = goal - base
+        if extra <= 0 then return end
+
+        ramp = math.min(1, ramp + dt / RAMP_TIME)
+        local smooth = ramp * ramp * (3 - 2 * ramp)
+        local rand = 1 + (math.random() * 2 - 1) * JITTER
+
+        local dist = extra * smooth * rand * math.min(dt, MAX_DT)
+        if dist <= 0 then return end
+
+        rayParams.FilterDescendantsInstances = {char}
+
+        local hit = Workspace:Raycast(root.Position, dir * (dist + 1.5), rayParams)
+        if hit and hit.Instance.CanCollide and hit.Normal.Y < 0.5 then
+            local n = Vector3.new(hit.Normal.X, 0, hit.Normal.Z)
+            if n.Magnitude > 0.01 then
+                n = n.Unit
+                local slide = dir - n * dir:Dot(n)
+                if slide.Magnitude < 0.15 then return end
+                local hit2 = Workspace:Raycast(root.Position, slide.Unit * (dist + 1.5), rayParams)
+                if hit2 and hit2.Instance.CanCollide and hit2.Normal.Y < 0.5 then return end
+                dir = slide
+            end
+        end
+
+        local down = Workspace:Raycast(
+            root.Position,
+            Vector3.new(0, -(hum.HipHeight + root.Size.Y / 2 + 2), 0),
+            rayParams
+        )
+        local move = dir * dist
+        if down and down.Normal.Y > 0.5 then
+            local n = down.Normal
+            move = Vector3.new(move.X, -(n.X * move.X + n.Z * move.Z) / n.Y, move.Z)
+        end
+        root.CFrame = root.CFrame + move
+        lastPos = root.Position
+    end)
+end
+
+do
+    local RATIO = 0.6
+    local RAMP_FRAMES = 3
+
+    local lastState = nil
+    local boosting = false
+    local boostFramesLeft = 0
+    local baseJumpPower = nil
+    local justJumpedAt = 0
+
+    local function tryHookPunish(char)
+        local f = char:FindFirstChild("FJsMovementAnticheat")
+        if not f then return end
+        local punish = f:FindFirstChild("OnPunishment")
+        if punish and punish:IsA("RemoteEvent") and not punish:GetAttribute("_jbHooked") then
+            punish:SetAttribute("_jbHooked", true)
+            punish.OnClientEvent:Connect(function(reason)
+                if states.jumpBoost and os.clock() - justJumpedAt < 1 and tostring(reason):lower():find("fl") then
+                    RATIO = math.max(0, RATIO - 0.1)
+                end
+            end)
+        end
     end
-end)
+
+    RunService.Heartbeat:Connect(function()
+        local char = player.Character
+        if not char then return end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        tryHookPunish(char)
+
+        if not baseJumpPower then baseJumpPower = hum.JumpPower end
+
+        local on = states.jumpBoost and not (states.locked and not isAdmin)
+        local state = hum:GetState()
+
+        if on and state == Enum.HumanoidStateType.Jumping and lastState ~= Enum.HumanoidStateType.Jumping then
+            justJumpedAt = os.clock()
+            boosting = true
+            boostFramesLeft = RAMP_FRAMES
+        end
+
+        if boosting then
+            if boostFramesLeft > 0 and on then
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if root then
+                    local extra = baseJumpPower * RATIO / RAMP_FRAMES
+                    local v = root.AssemblyLinearVelocity
+                    root.AssemblyLinearVelocity = Vector3.new(v.X, v.Y + extra, v.Z)
+                end
+                boostFramesLeft -= 1
+            else
+                boosting = false
+            end
+        end
+
+        lastState = state
+    end)
+end
 
 local fpsActive = false
 
@@ -870,10 +1077,10 @@ speedBtn.MouseButton1Click:Connect(function()
     toggleButtonVisual(speedBtn, states.speed, Color3.fromRGB(0, 200, 200))
 end)
 
-noclipBtn.MouseButton1Click:Connect(function()
+jumpBoostBtn.MouseButton1Click:Connect(function()
     if states.locked and not isAdmin then return end
-    states.noclip = not states.noclip
-    toggleButtonVisual(noclipBtn, states.noclip, Color3.fromRGB(200, 50, 200))
+    states.jumpBoost = not states.jumpBoost
+    toggleButtonVisual(jumpBoostBtn, states.jumpBoost, Color3.fromRGB(255, 220, 80))
 end)
 
 if disableUsersBtn then
@@ -888,6 +1095,15 @@ if fpsKillerBtn then
         states.fpsKiller = not states.fpsKiller
         toggleButtonVisual(fpsKillerBtn, states.fpsKiller, Color3.fromRGB(255, 100, 0))
     end)
+end
+
+local function press(btn)
+    if not btn then return end
+    if firesignal then
+        firesignal(btn.MouseButton1Click)
+    else
+        for _, c in ipairs(getconnections(btn.MouseButton1Click)) do c:Fire() end
+    end
 end
 
 local panelVisible = false
@@ -951,27 +1167,28 @@ end)
 
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
+    if UserInputService:GetFocusedTextBox() then return end
     local key = input.KeyCode
     if key == Enum.KeyCode.Insert then
-        toggleButton.MouseButton1Click:Fire()
+        press(toggleButton)
     elseif key == Enum.KeyCode.Q then
-        aimAssistBtn.MouseButton1Click:Fire()
+        press(aimAssistBtn)
     elseif key == Enum.KeyCode.E then
-        aimbotBtn.MouseButton1Click:Fire()
+        press(aimbotBtn)
     elseif key == Enum.KeyCode.F then
-        espBoxBtn.MouseButton1Click:Fire()
+        press(espBoxBtn)
     elseif key == Enum.KeyCode.G then
-        espLineBtn.MouseButton1Click:Fire()
+        press(espLineBtn)
     elseif key == Enum.KeyCode.T then
-        fovBtn.MouseButton1Click:Fire()
+        press(fovBtn)
     elseif key == Enum.KeyCode.Z then
-        speedBtn.MouseButton1Click:Fire()
-    elseif key == Enum.KeyCode.X then
-        noclipBtn.MouseButton1Click:Fire()
+        press(speedBtn)
+    elseif key == Enum.KeyCode.B then
+        press(jumpBoostBtn)
     elseif isAdmin and key == Enum.KeyCode.C then
-        if disableUsersBtn then disableUsersBtn.MouseButton1Click:Fire() end
+        if disableUsersBtn then press(disableUsersBtn) end
     elseif isAdmin and key == Enum.KeyCode.V then
-        if fpsKillerBtn then fpsKillerBtn.MouseButton1Click:Fire() end
+        if fpsKillerBtn then press(fpsKillerBtn) end
     end
 end)
 
