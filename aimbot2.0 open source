@@ -760,7 +760,7 @@ local function setupCharacter()
 end
 
 do
-    local TARGET = 31
+    local TARGET = 34
     local MAX_RATIO = 2
     local MAX_DT = 0.1
     local RAMP_TIME = 0.35
@@ -802,13 +802,6 @@ do
         if not (hum and root and hum.Health > 0) then ramp, lastPos = 0, nil return end
 
         local state = hum:GetState()
-        if state == Enum.HumanoidStateType.Jumping
-            or state == Enum.HumanoidStateType.Freefall
-            or hum.FloorMaterial == Enum.Material.Air then
-            ramp = math.min(ramp, 0.5)
-            lastPos = nil
-            return
-        end
         if hum.Sit or BAD_STATES[state] then ramp, lastPos = 0, nil return end
 
         if lastPos then
@@ -877,7 +870,7 @@ do
 end
 
 do
-    local RATIO = 0.6
+    local RATIO = 0.7
     local RAMP_FRAMES = 3
 
     local lastState = nil
