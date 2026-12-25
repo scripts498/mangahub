@@ -1,0 +1,339 @@
+local LIBRARY_URL = "https://raw.githubusercontent.com/scripts498/mangahub/refs/heads/main/mangalibrary"
+local MONSTER_NAME = "MonsterBody"
+local SCAN_INTERVAL = 0.1
+local FILL_TRANSPARENCY = 0.55
+local SPEED_BONUS = 5
+local REFRESH_INTERVAL = 1
+local REMOVE_DELAY = 5
+local BOX_TRANSPARENCY = 0.75
+local GAME_OUTLINES = {"GrabOutline", "TaserAimOutline"}
+local RED = Color3.fromRGB(255, 30, 30)
+local GREEN = Color3.fromRGB(30, 255, 80)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local env = typeof(getgenv) == "function" and getgenv() or _G
+if env.MangaHubCleanup then
+	pcall(env.MangaHubCleanup)
+end
+
+local MangaUI = loadstring(game:HttpGet(LIBRARY_URL))()
+
+local enabled = true
+local highlights = {}
+local running = true
+local speedConnection
+local speedHumanoid, baseSpeed, boostedSpeed
+local signatures = {}
+local lastShown = {}
+local lastMonster = {}
+local boxes = {}
+local refreshedAt = {}
+local reasons = {}
+
+local holder
+
+local function getHolder()
+	local camera = workspace.CurrentCamera
+	if not holder or holder.Parent ~= camera then
+		if holder then
+			holder:Destroy()
+		end
+		holder = Instance.new("Folder")
+		holder.Name = "MangaHubHighlights"
+		holder.Parent = camera
+	end
+	return holder
+end
+
+local function removeBox(player)
+	for _, box in pairs(boxes[player] or {}) do
+		box:Destroy()
+	end
+	boxes[player] = nil
+end
+
+local function removeHighlight(player)
+	local highlight = highlights[player]
+	if highlight then
+		highlight:Destroy()
+		highlights[player] = nil
+	end
+end
+
+local function showHighlight(player, character, color)
+	local folder = getHolder()
+	local highlight = highlights[player]
+	if highlight and (not highlight.Parent or highlight.Adornee ~= character) then
+		removeHighlight(player)
+		highlight = nil
+	end
+	if not highlight then
+		highlight = Instance.new("Highlight")
+		highlight.Adornee = character
+		highlight.Parent = folder
+		highlights[player] = highlight
+	end
+	highlight.Enabled = true
+	highlight.FillColor = color
+	highlight.OutlineColor = color
+	highlight.FillTransparency = FILL_TRANSPARENCY
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+end
+
+local function hasMonster(character)
+	for _, item in ipairs(character:GetDescendants()) do
+		if item.Name == MONSTER_NAME and item:IsA("Model") then
+			return true
+		end
+	end
+	return false
+end
+
+local function isBoosted()
+	return speedHumanoid ~= nil and math.abs(speedHumanoid.WalkSpeed - boostedSpeed) < 0.01
+end
+
+local function applySpeed()
+	local character = LocalPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or (humanoid == speedHumanoid and isBoosted()) then
+		return
+	end
+	speedHumanoid = humanoid
+	baseSpeed = humanoid.WalkSpeed
+	boostedSpeed = baseSpeed + SPEED_BONUS
+	humanoid.WalkSpeed = boostedSpeed
+end
+
+local function stopSpeed()
+	if speedConnection then
+		speedConnection:Disconnect()
+		speedConnection = nil
+	end
+	if isBoosted() then
+		speedHumanoid.WalkSpeed = baseSpeed
+	end
+	speedHumanoid = nil
+end
+
+local function setAbnormalSpeed(value)
+	stopSpeed()
+	if value and running then
+		speedConnection = RunService.Heartbeat:Connect(applySpeed)
+	end
+end
+
+local window = MangaUI:CreateWindow({
+	Title = "manga hub | V1.0 | The Bleak",
+	SubTitle = "Detector de MonsterBody",
+	ConfigFolder = "MangaHub",
+})
+
+local tab = window:CreateTab("Highlight")
+local main = tab:CreateSection("Highlight")
+main:CreateToggle({
+	Text = "Highlight",
+	Default = enabled,
+	Callback = function(value)
+		enabled = value
+	end,
+})
+
+local function getCharacter(player)
+	local character = player.Character
+	if character and character.Parent then
+		return character
+	end
+	local model = workspace:FindFirstChild(player.Name)
+	if model and model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") then
+		return model
+	end
+	return nil
+end
+
+local function countParts(character)
+	local total, visible = 0, 0
+	for _, item in ipairs(character:GetDescendants()) do
+		if item:IsA("BasePart") then
+			total = total + 1
+			if item.Transparency < 1 then
+				visible = visible + 1
+			end
+		end
+	end
+	return total, visible
+end
+
+local function report(player, reason)
+	if reasons[player] ~= reason then
+		reasons[player] = reason
+		if reason then
+			warn("[manga hub] " .. player.Name .. ": " .. reason)
+		end
+	end
+end
+
+local function forget(player)
+	removeHighlight(player)
+	removeBox(player)
+	lastShown[player] = nil
+	lastMonster[player] = nil
+	signatures[player] = nil
+	refreshedAt[player] = nil
+	reasons[player] = nil
+end
+
+local function suppressGameOutlines(player, character)
+	for _, name in ipairs(GAME_OUTLINES) do
+		local outline = workspace.CurrentCamera:FindFirstChild(name)
+		local target = outline and outline.Enabled and outline.Adornee
+		if target and (target == character or target:IsDescendantOf(character)) then
+			outline.Enabled = false
+			signatures[player] = nil
+		end
+	end
+end
+
+local function updateBoxes(player, character, color)
+	local parts = {}
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("BasePart") and child.Name ~= "HumanoidRootPart" then
+			parts[child] = true
+		end
+	end
+	local monsterBody = character:FindFirstChild(MONSTER_NAME, true)
+	if monsterBody then
+		for _, item in ipairs(monsterBody:GetDescendants()) do
+			if item:IsA("BasePart") and item.Name ~= "RootPart" then
+				parts[item] = true
+			end
+		end
+	end
+
+	local list = boxes[player] or {}
+	boxes[player] = list
+	for part, box in pairs(list) do
+		if not parts[part] then
+			box:Destroy()
+			list[part] = nil
+		end
+	end
+	for part in pairs(parts) do
+		local box = list[part]
+		if not (box and box.Parent) then
+			box = Instance.new("BoxHandleAdornment")
+			box.AlwaysOnTop = true
+			box.ZIndex = 5
+			box.Transparency = BOX_TRANSPARENCY
+			box.Adornee = part
+			box.Parent = getHolder()
+			list[part] = box
+		end
+		box.Size = part.Size
+		box.Color3 = color
+	end
+end
+
+local function step()
+	local myCharacter = LocalPlayer.Character
+	local iAmMonster = myCharacter ~= nil and hasMonster(myCharacter)
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		if player ~= LocalPlayer then
+			local character = getCharacter(player)
+			local show, monster = false, false
+			if enabled and character then
+				monster = hasMonster(character)
+				if monster then
+					lastMonster[player] = os.clock()
+				end
+				monster = monster or os.clock() - (lastMonster[player] or -REMOVE_DELAY) < REMOVE_DELAY
+				show = not (iAmMonster and monster)
+			end
+			local reason
+			if enabled and not character then
+				reason = "personagem não encontrado"
+			elseif show then
+				suppressGameOutlines(player, character)
+				local total, visible = countParts(character)
+				if total == 0 then
+					reason = "personagem sem partes carregadas (longe de você ou ainda carregando)"
+				elseif visible == 0 then
+					reason = "todas as partes estão invisíveis"
+				elseif character:FindFirstChildWhichIsA("Highlight", true) and highlights[player]
+					and highlights[player].Parent ~= character then
+					reason = "o jogo já tem um Highlight nesse personagem"
+				end
+				local signature = total .. ":" .. visible
+				local now = os.clock()
+				if signature ~= signatures[player] or now - (refreshedAt[player] or 0) >= REFRESH_INTERVAL then
+					removeHighlight(player)
+					signatures[player] = signature
+					refreshedAt[player] = now
+				end
+			end
+			report(player, reason)
+			if show then
+				lastShown[player] = os.clock()
+				showHighlight(player, character, monster and RED or GREEN)
+				updateBoxes(player, character, monster and RED or GREEN)
+			elseif not enabled or (iAmMonster and monster)
+				or os.clock() - (lastShown[player] or -REMOVE_DELAY) >= REMOVE_DELAY then
+				removeHighlight(player)
+				removeBox(player)
+			end
+		end
+	end
+
+	for player in pairs(highlights) do
+		if player.Parent ~= Players then
+			forget(player)
+		end
+	end
+end
+
+main:CreateToggle({
+	Text = "Velocidade anormal",
+	Default = false,
+	Callback = setAbnormalSpeed,
+})
+
+local removingConnection = Players.PlayerRemoving:Connect(forget)
+
+local destroyWindow = window.Destroy
+local function cleanup()
+	if not running then
+		return
+	end
+	running = false
+	removingConnection:Disconnect()
+	stopSpeed()
+	for player in pairs(highlights) do
+		removeHighlight(player)
+	end
+	if holder then
+		holder:Destroy()
+	end
+	destroyWindow(window)
+	env.MangaHubCleanup = nil
+end
+window.Destroy = cleanup
+env.MangaHubCleanup = cleanup
+
+task.spawn(function()
+	local lastError
+	while running do
+		local ok, message = pcall(step)
+		if not ok and message ~= lastError then
+			lastError = message
+			warn("[manga hub] " .. tostring(message))
+		end
+		task.wait(SCAN_INTERVAL)
+	end
+end)
+
+window:Notify({Title = "manga hub", Text = "Carregado. RightControl abre e fecha o menu.", Duration = 4})
