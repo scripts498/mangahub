@@ -387,7 +387,7 @@ local function makeWall()
 	wall.CanQuery = false
 	wall.CanTouch = false
 	wall.CastShadow = false
-	wall.Transparency = 0.7
+	wall.Transparency = 1
 	wall.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 100, 1)
 	wall.Parent = workspace
 	return wall
