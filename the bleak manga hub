@@ -13,12 +13,13 @@ local COLORS = {
 }
 local RED = Color3.fromRGB(255, 30, 30)
 local GREEN = Color3.fromRGB(30, 255, 80)
+local BOT_FORCES = {botgravity = true, creatureglide = true}
 
-local WALL_GAP = 0.85 -- abaixo de 1 a parede entra no tronco e raspa
+local WALL_GAP = 0.85
 local WALL_SIZE = Vector3.new(1, 14, 10)
-local JUMP_BOOST = 1.6 -- multiplicador no ar; 1 desliga o impulso
-local DOUBLE_JUMP_WINDOW = 0.35 -- tempo máximo entre os dois pulos
-local WALL_TIME = 1.0 -- duração máxima da colisão
+local JUMP_BOOST = 2.2
+local DOUBLE_JUMP_WINDOW = 0.6
+local WALL_TIME = 1.5
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -46,6 +47,7 @@ local refreshedAt = {}
 local reasons = {}
 local lastCharacter = setmetatable({}, {__mode = "k"})
 local monsters = {}
+local bots = {}
 local walls = {}
 local wallConnection, jumpConnection
 local lastRequest, lastPress, wallStart = 0, 0, 0
@@ -71,12 +73,15 @@ local function removeHighlight(key)
 		highlight:Destroy()
 		highlights[key] = nil
 	end
+	refreshedAt[key] = nil
 end
 
 local function showHighlight(key, character, color)
 	local folder = getHolder()
 	local highlight = highlights[key]
-	if highlight and (not highlight.Parent or highlight.Adornee ~= character) then
+	local now = os.clock()
+	if highlight and (not highlight.Parent or highlight.Adornee ~= character
+		or now - (refreshedAt[key] or 0) >= REFRESH_INTERVAL) then
 		removeHighlight(key)
 		highlight = nil
 	end
@@ -85,6 +90,7 @@ local function showHighlight(key, character, color)
 		highlight.Adornee = character
 		highlight.Parent = folder
 		highlights[key] = highlight
+		refreshedAt[key] = now
 	end
 	highlight.Enabled = true
 	highlight.FillColor = color
@@ -234,7 +240,6 @@ local function forget(player)
 	lastMonster[player] = nil
 	lastCharacter[player] = nil
 	signatures[player] = nil
-	refreshedAt[player] = nil
 	reasons[player] = nil
 end
 
@@ -286,11 +291,9 @@ local function updatePlayer(player, iAmMonster)
 			reason = "o jogo já tem um Highlight nesse personagem"
 		end
 		local signature = total .. ":" .. visible
-		local now = os.clock()
-		if signature ~= signatures[player] or now - (refreshedAt[player] or 0) >= REFRESH_INTERVAL then
+		if signature ~= signatures[player] then
 			removeHighlight(player)
 			signatures[player] = signature
-			refreshedAt[player] = now
 		end
 	end
 	report(player, reason)
@@ -314,6 +317,48 @@ for _, item in ipairs(workspace:GetDescendants()) do
 	trackMonster(item)
 end
 
+local function trackBot(item)
+	if not (item:IsA("VectorForce") and BOT_FORCES[string.lower(item.Name)]) then
+		return
+	end
+	local model = item:FindFirstAncestorOfClass("Model")
+	while model and not model:FindFirstChild("HumanoidRootPart") do
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	if model then
+		bots[model] = true
+	end
+end
+
+local forceAdded = workspace.DescendantAdded:Connect(trackBot)
+for _, item in ipairs(workspace:GetDescendants()) do
+	trackBot(item)
+end
+
+local function isPlayerModel(model)
+	return model == LocalPlayer.Character
+		or Players:GetPlayerFromCharacter(model) ~= nil
+		or Players:FindFirstChild(model.Name) ~= nil
+end
+
+local function updateBots(iAmMonster)
+	for model in pairs(bots) do
+		if not model:IsDescendantOf(workspace) then
+			removeHighlight(model)
+			signatures[model] = nil
+			bots[model] = nil
+		else
+			local monster = hasMonster(model)
+			if enabled and not isPlayerModel(model) and not (iAmMonster and monster) then
+				suppressGameHighlights(model, model)
+				showHighlight(model, model, monster and RED or GREEN)
+			else
+				removeHighlight(model)
+			end
+		end
+	end
+end
+
 local function updateOrphans(iAmMonster)
 	local characters = {}
 	for _, player in ipairs(Players:GetPlayers()) do
@@ -322,8 +367,14 @@ local function updateOrphans(iAmMonster)
 			table.insert(characters, character)
 		end
 	end
+	for model in pairs(bots) do
+		table.insert(characters, model)
+	end
 
 	for model in pairs(monsters) do
+		if bots[model] then
+			continue
+		end
 		local owned = false
 		for _, character in ipairs(characters) do
 			if model == character or model:IsDescendantOf(character) or character:IsDescendantOf(model) then
@@ -332,10 +383,12 @@ local function updateOrphans(iAmMonster)
 			end
 		end
 		if enabled and not owned and not iAmMonster and model:IsDescendantOf(workspace) then
+			suppressGameHighlights(model, model)
 			showHighlight(model, model, RED)
 		else
 			removeHighlight(model)
 			if not model:IsDescendantOf(workspace) then
+				signatures[model] = nil
 				monsters[model] = nil
 			end
 		end
@@ -355,6 +408,7 @@ local function step()
 		end
 	end
 
+	updateBots(iAmMonster)
 	updateOrphans(iAmMonster)
 
 	for key in pairs(highlights) do
@@ -393,23 +447,34 @@ local function makeWall()
 	return wall
 end
 
+local diveDirection
+
 local function onJumpRequest()
 	local now = os.clock()
-	local newPress = now - lastRequest > 0.1 -- ignora a repetição de segurar o botão
+	local newPress = now - lastRequest > 0.1
 	lastRequest = now
 	if not newPress then
 		return
 	end
-	if now - lastPress <= DOUBLE_JUMP_WINDOW then
+	local character = getCharacter(LocalPlayer)
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local inAir = humanoid ~= nil and humanoid.FloorMaterial == Enum.Material.Air
+	if inAir or now - lastPress <= DOUBLE_JUMP_WINDOW then
+		warn("[manga hub] deslize ativado")
 		wallStart = now
 		lastPress = 0
+		diveDirection = nil
 	else
 		lastPress = now
 	end
 end
 
+local function keyDown(first, second)
+	return UserInputService:IsKeyDown(first) or UserInputService:IsKeyDown(second)
+end
+
 local function updateWalls()
-	local character = LocalPlayer.Character
+	local character = getCharacter(LocalPlayer)
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	if not root or not humanoid or humanoid.Health <= 0 then
@@ -418,35 +483,48 @@ local function updateWalls()
 	end
 
 	local now = os.clock()
-	local airborne = humanoid.FloorMaterial == Enum.Material.Air
-	if not airborne and now - wallStart > 0.15 then
-		wallStart = 0
-	end
 	local active = now - wallStart < WALL_TIME
+	local velocity = root.AssemblyLinearVelocity
 
-	local _, yaw = root.CFrame:ToEulerAnglesYXZ()
-	local base = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
-	local move = humanoid.MoveDirection
-	local lateral = base.RightVector:Dot(move)
+	if not active then
+		diveDirection = nil
+	elseif not diveDirection then
+		local move = humanoid.MoveDirection
+		local source = move.Magnitude > 0.1 and move or velocity
+		local flat = Vector3.new(source.X, 0, source.Z)
+		if flat.Magnitude > 0.1 then
+			diveDirection = flat.Unit
+		end
+	end
+
+	local base
+	if diveDirection then
+		base = CFrame.lookAt(root.Position, root.Position + diveDirection)
+	else
+		local _, yaw = root.CFrame:ToEulerAnglesYXZ()
+		base = CFrame.new(root.Position) * CFrame.Angles(0, yaw, 0)
+	end
+
+	local goingLeft = keyDown(Enum.KeyCode.A, Enum.KeyCode.Left)
+	local goingRight = keyDown(Enum.KeyCode.D, Enum.KeyCode.Right)
 
 	for index, side in ipairs({-1, 1}) do
 		if not walls[index] or walls[index].Parent ~= workspace then
 			walls[index] = makeWall()
 		end
 		local wall = walls[index]
-		local solid = active and side * lateral <= 0.1
+		local blocked = (side == -1 and goingLeft) or (side == 1 and goingRight)
+		local solid = active and not blocked
 		wall.CanCollide = solid
 		wall.CanQuery = solid
 		wall.CanTouch = solid
 		wall.CFrame = base * CFrame.new(side * (WALL_GAP + WALL_SIZE.X / 2), 0, 0)
 	end
 
-	if active and airborne and move.Magnitude > 0.1 then
-		local velocity = root.AssemblyLinearVelocity
+	if diveDirection and not goingLeft and not goingRight then
 		local target = humanoid.WalkSpeed * JUMP_BOOST
-		if Vector3.new(velocity.X, 0, velocity.Z).Magnitude < target then
-			root.AssemblyLinearVelocity = Vector3.new(move.X * target, velocity.Y, move.Z * target)
-		end
+		local forward = Vector3.new(velocity.X, 0, velocity.Z):Dot(diveDirection)
+		root.AssemblyLinearVelocity = diveDirection * math.max(forward, target) + Vector3.new(0, velocity.Y, 0)
 	end
 end
 
@@ -487,6 +565,7 @@ local function cleanup()
 	rgbWanted = false
 	removingConnection:Disconnect()
 	monsterAdded:Disconnect()
+	forceAdded:Disconnect()
 	stopSpeed()
 	setLongJump(false)
 	for key in pairs(highlights) do
